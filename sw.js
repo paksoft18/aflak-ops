@@ -1,5 +1,5 @@
 // Offline cache for Aflak Ops. Bump VERSION when files change.
-const VERSION = 'aflak-ops-v1';
+const VERSION = 'aflak-ops-v2';
 const FILES = ['./', './index.html', './styles.css', './app.js', './data.js', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES))); self.skipWaiting(); });

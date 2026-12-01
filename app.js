@@ -98,7 +98,7 @@
   function alerts() {
     const a = [];
     const t = todayStr();
-    S.temps.filter(x => x.date === D && !tempOk(x)).forEach(x => a.push(['bad', '🌡️', `${x.unit} at ${x.reading}°C – ${tempType(x.type).rule}${x.action ? ' · Action: ' + x.action : ' · No action written'}`, 'logs:temps']));
+    S.temps.filter(x => x.date === D && !tempOk(x)).forEach(x => a.push(['bad', '🌡️', `${x.unit} at ${x.reading}°C – ${esc((tempType(x.type) || {}).rule)}${x.action ? ' · Action: ' + x.action : ' · No action written'}`, 'logs:temps']));
     const ord = S.stock.filter(i => stockStatus(i) === 'order');
     if (ord.length) a.push(['bad', '📦', `${ord.length} stock item${ord.length > 1 ? 's' : ''} to order now: ${ord.slice(0, 4).map(i => i.name).join(', ')}${ord.length > 4 ? '…' : ''}`, 'stock']);
     const open = S.complaints.filter(c => !c.resolved);
@@ -200,7 +200,7 @@
         <span class="chip ${s.st}">${s.txt}</span><button class="btn sm" data-act="recdone" data-id="${r[0]}">Done</button></div>`; }).join('')}</div>
       <div class="card"><b>Licences, permits & contracts</b><div class="muted">Enter expiry dates – you'll get a warning 30 days before.</div>
       ${S.licences.map(l => { const e = expiryState(l.expiry); return `<div class="item"><div class="main"><div class="name">${esc(l.name)}</div>
-        <input class="i" type="date" value="${esc(l.expiry)}" data-lic="${l.id}" style="margin-top:6px;max-width:200px"></div>
+        <input class="i" type="date" value="${esc(l.expiry)}" data-lic="${esc(l.id)}" style="margin-top:6px;max-width:200px"></div>
         ${e ? `<span class="chip ${e.st}">${e.txt}</span>` : '<span class="chip grey">Add date</span>'}</div>`; }).join('')}
       <button class="btn sm ghost" data-act="addlic" style="margin-top:8px">+ Add document</button></div>`;
   }
@@ -224,8 +224,8 @@
         <button class="btn red block" data-act="addtemp" style="margin-top:12px">Save reading</button></div>
         <div class="card"><b>Readings for ${nice(D)}</b>
         ${list.length ? list.map(t => { const ok = tempOk(t); return `<div class="item"><div class="main"><div class="name">${esc(t.unit)} · ${esc(t.reading)}°C</div>
-          <div class="muted small">${esc(t.time)} · ${esc(tempType(t.type).name)}${t.by ? ' · ' + esc(t.by) : ''}${t.action ? '<br>Action: ' + esc(t.action) : ''}</div></div>
-          <span class="chip ${ok ? 'ok' : 'bad'}">${ok ? 'OK' : 'ACTION'}</span><button class="del" data-del="temps:${t.id}">✕</button></div>`; }).join('')
+          <div class="muted small">${esc(t.time)} · ${esc((tempType(t.type) || {}).name)}${t.by ? ' · ' + esc(t.by) : ''}${t.action ? '<br>Action: ' + esc(t.action) : ''}</div></div>
+          <span class="chip ${ok ? 'ok' : 'bad'}">${ok ? 'OK' : 'ACTION'}</span><button class="del" data-del="temps:${esc(t.id)}">✕</button></div>`; }).join('')
           : '<p class="muted">No readings yet. Log every fridge and freezer at opening and closing.</p>'}</div>
         <div class="card"><b>If a reading is not OK</b><ul class="muted small" style="padding-left:18px;margin:6px 0 0">${DATA.tempActions.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>`;
     } else if (cur === 'waste') {
@@ -240,7 +240,7 @@
         <button class="btn red block" data-act="addwaste" style="margin-top:12px">Save</button></div>
         <div class="card"><div class="spread"><b>${nice(D)}</b><span class="muted">Month: <b class="money">${aed(mt)}</b></span></div>
         ${list.length ? list.map(w => `<div class="item"><div class="main"><div class="name">${esc(w.item)} · ${esc(w.qty)}</div>
-          <div class="muted small">${esc(w.reason)}${w.fix ? ' · ' + esc(w.fix) : ''}</div></div><b class="money">${aed(num(w.cost))}</b><button class="del" data-del="waste:${w.id}">✕</button></div>`).join('')
+          <div class="muted small">${esc(w.reason)}${w.fix ? ' · ' + esc(w.fix) : ''}</div></div><b class="money">${aed(num(w.cost))}</b><button class="del" data-del="waste:${esc(w.id)}">✕</button></div>`).join('')
           : '<p class="muted">Nothing logged for this day.</p>'}</div>`;
     } else {
       const open = S.complaints.filter(c => !c.resolved);
@@ -264,8 +264,8 @@
   function complItem(c) {
     return `<div class="item"><div class="main"><div class="name">${esc(c.type)} · ${esc(c.channel)}</div>
       <div class="muted small">${nice(c.date)}${c.who ? ' · ' + esc(c.who) : ''}<br>${esc(c.what)}${c.did ? '<br><b>Done:</b> ' + esc(c.did) : ''}</div></div>
-      ${c.resolved ? '<span class="chip ok">Resolved</span>' : `<button class="btn sm" data-act="resolve" data-id="${c.id}">Mark resolved</button>`}
-      <button class="del" data-del="complaints:${c.id}">✕</button></div>`;
+      ${c.resolved ? '<span class="chip ok">Resolved</span>' : `<button class="btn sm" data-act="resolve" data-id="${esc(c.id)}">Mark resolved</button>`}
+      <button class="del" data-del="complaints:${esc(c.id)}">✕</button></div>`;
   }
 
   function viewStock() {
@@ -283,12 +283,12 @@
           const chip = s === 'order' ? '<span class="chip bad">ORDER</span>' : s === 'low' ? '<span class="chip warn">Low</span>' : s === 'ok' ? '<span class="chip ok">OK</span>' : '<span class="chip grey">–</span>';
           return stockEdit ? `<div class="stockrow" style="grid-template-columns:1fr 64px 64px 30px">
               <div><div class="name">${esc(it.name)}</div><div class="par">${esc(it.unit)}</div></div>
-              <input type="number" inputmode="decimal" placeholder="par" value="${esc(it.par)}" data-stock="${it.id}:par">
-              <input type="number" inputmode="decimal" placeholder="reorder" value="${esc(it.reorder)}" data-stock="${it.id}:reorder">
-              <button class="del" data-del="stock:${it.id}">✕</button></div>`
+              <input type="number" inputmode="decimal" placeholder="par" value="${esc(it.par)}" data-stock="${esc(it.id)}:par">
+              <input type="number" inputmode="decimal" placeholder="reorder" value="${esc(it.reorder)}" data-stock="${esc(it.id)}:reorder">
+              <button class="del" data-del="stock:${esc(it.id)}">✕</button></div>`
             : `<div class="stockrow"><div><div class="name">${esc(it.name)}</div>
               <div class="par">${has(it.par) ? 'par ' + esc(it.par) + ' ' + esc(it.unit) : esc(it.unit) + ' · no par set'}${q ? ' · <b>buy ' + q + '</b>' : ''}${it.counted ? ' · ' + nice(it.counted) : ''}</div></div>
-              <input type="number" inputmode="decimal" placeholder="count" value="${esc(it.count)}" data-stock="${it.id}:count">${chip}</div>`;
+              <input type="number" inputmode="decimal" placeholder="count" value="${esc(it.count)}" data-stock="${esc(it.id)}:count">${chip}</div>`;
         }).join('')}</div>`).join('')}
       ${stockEdit ? '<p class="hint">Par = full level. Reorder = when it falls to this, ORDER NOW shows.</p>' : ''}`;
   }
@@ -317,7 +317,7 @@
       <div class="card"><div class="spread"><b>${esc(monthName(D))}</b><b class="money">${aed(ms.total)}</b></div>
         <table class="t"><tr><th>Day</th><th class="r">Sales</th><th class="r">Bills</th><th class="r">Avg</th></tr>
         ${days.filter(k => salesTotal(S.sales[k]) > 0).map(k => { const x = S.sales[k]; const t = salesTotal(x);
-          return `<tr data-goto="${k}" style="cursor:pointer"><td>${nice(k)}</td><td class="r money">${aed(t)}</td><td class="r">${num(x.bills) || '–'}</td><td class="r money">${num(x.bills) ? aed(t / num(x.bills)) : '–'}</td></tr>`; }).join('') || '<tr><td colspan="4" class="muted">No sales entered this month yet.</td></tr>'}
+          return `<tr data-goto="${esc(k)}" style="cursor:pointer"><td>${nice(k)}</td><td class="r money">${aed(t)}</td><td class="r">${num(x.bills) || '–'}</td><td class="r money">${num(x.bills) ? aed(t / num(x.bills)) : '–'}</td></tr>`; }).join('') || '<tr><td colspan="4" class="muted">No sales entered this month yet.</td></tr>'}
         </table></div>`;
   }
 
@@ -333,14 +333,14 @@
       body = `<div class="card"><div class="spread"><b>Attendance · ${nice(D)}</b><span class="muted">P ${c('P')} · L ${c('L')} · A ${c('A')}</span></div>
         <p class="hint">P present · L late · A absent · OFF day off · SICK</p>
         ${S.staff.map(p => `<div class="item"><div class="main"><div class="name">${esc(p.name)}</div><div class="muted small">${esc(p.role)}</div></div>
-          <div class="att">${['P', 'L', 'A', 'OFF', 'SICK'].map(k => `<button class="${k} ${at[p.id] === k ? 'on' : ''}" data-att="${p.id}:${k}">${k}</button>`).join('')}</div></div>`).join('')}</div>
+          <div class="att">${['P', 'L', 'A', 'OFF', 'SICK'].map(k => `<button class="${k} ${at[p.id] === k ? 'on' : ''}" data-att="${esc(p.id)}:${k}">${k}</button>`).join('')}</div></div>`).join('')}</div>
         <div class="card"><b>This month so far</b><table class="t"><tr><th>Name</th><th class="r">Late</th><th class="r">Absent</th></tr>
         ${S.staff.map(p => { let l = 0, a = 0; Object.entries(S.attendance).forEach(([d, v]) => { if (monthKey(d) === monthKey(D)) { if (v[p.id] === 'L') l++; if (v[p.id] === 'A') a++; } });
           return `<tr><td>${esc(p.name)}</td><td class="r">${l}</td><td class="r" style="color:${a ? 'var(--red)' : 'inherit'}">${a}</td></tr>`; }).join('')}</table></div>`;
     } else if (cur === 'staff') {
       body = `<div class="card"><div class="spread"><b>Team</b><button class="btn sm red" data-act="addstaff">+ Add</button></div>
         ${S.staff.length ? S.staff.map(p => { const h = expiryState(p.health), v = expiryState(p.visa); const worst = [h, v].filter(Boolean).sort((a, b) => a.left - b.left)[0];
-          return `<div class="item" data-act="editstaff" data-id="${p.id}" style="cursor:pointer"><div class="main"><div class="name">${esc(p.name)}</div>
+          return `<div class="item" data-act="editstaff" data-id="${esc(p.id)}" style="cursor:pointer"><div class="main"><div class="name">${esc(p.name)}</div>
             <div class="muted small">${esc(p.role)}${p.phone ? ' · ' + esc(p.phone) : ''}<br>Health card: ${p.health ? nice(p.health) : '–'} · Visa/EID: ${p.visa ? nice(p.visa) : '–'}</div></div>
             ${worst ? `<span class="chip ${worst.st}">${worst.txt}</span>` : '<span class="chip grey">Add dates</span>'}</div>`; }).join('') : '<p class="muted">Add your team so you can track attendance and document expiry.</p>'}</div>`;
     } else {
@@ -350,7 +350,7 @@
         ${S.staff.map(p => { const v = sc[p.id] || {}; const vals = cats.map(c => num(v[c])).filter(x => x > 0); const avg = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
           const lab = avg == null ? '' : avg >= 4.5 ? ['ok', 'Star'] : avg >= 3.5 ? ['ok', 'Good'] : avg >= 3 ? ['warn', 'OK'] : ['bad', 'Needs coaching'];
           return `<div style="padding:10px 0;border-bottom:1px solid var(--line)"><div class="spread"><b>${esc(p.name)}</b>${avg != null ? `<span class="chip ${lab[0]}">${avg.toFixed(1)} · ${lab[1]}</span>` : ''}</div>
-            <div class="grid4" style="margin-top:6px">${cats.map(c => `<label class="small muted">${c}<select class="i" data-score="${mk}:${p.id}:${c}" style="padding:6px">
+            <div class="grid4" style="margin-top:6px">${cats.map(c => `<label class="small muted">${c}<select class="i" data-score="${esc(mk)}:${esc(p.id)}:${c}" style="padding:6px">
               <option value=""></option>${[1, 2, 3, 4, 5].map(n => `<option ${num(v[c]) === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`).join('')}</div></div>`; }).join('')}</div>`;
     }
     return `<div class="seg">${segs}</div>${body}`;
@@ -369,8 +369,8 @@
       <label class="f">Phone</label><input class="i" id="sPhone" type="tel" value="${esc(p.phone)}">
       <div class="grid2"><div><label class="f">Health card expiry</label><input class="i" id="sHealth" type="date" value="${esc(p.health)}"></div>
       <div><label class="f">Visa / EID expiry</label><input class="i" id="sVisa" type="date" value="${esc(p.visa)}"></div></div>
-      <div class="row" style="margin-top:14px"><button class="btn red" data-act="savestaff" data-id="${p.id}">Save</button>
-      <button class="btn ghost" data-act="close">Cancel</button>${p.id ? `<button class="btn ghost" style="color:#b33" data-act="delstaff" data-id="${p.id}">Remove</button>` : ''}</div>`);
+      <div class="row" style="margin-top:14px"><button class="btn red" data-act="savestaff" data-id="${esc(p.id)}">Save</button>
+      <button class="btn ghost" data-act="close">Cancel</button>${p.id ? `<button class="btn ghost" style="color:#b33" data-act="delstaff" data-id="${esc(p.id)}">Remove</button>` : ''}</div>`);
   }
   function settingsSheet() {
     const s = S.settings;
@@ -446,6 +446,19 @@
     const p = (phone || '').replace(/[^0-9]/g, '');
     const url = (p ? `https://wa.me/${p}` : 'https://wa.me/') + '?text=' + encodeURIComponent(text);
     window.open(url, '_blank');
+  }
+
+  // ---------- backup validation ----------
+  const ID = /^[a-z0-9]{1,40}$/, DAY = /^\d{4}-\d{2}-\d{2}$/, MON = /^\d{4}-\d{2}$/;
+  function validBackup(d) {
+    const arr = (a) => Array.isArray(a) ? a : [];
+    const idsOk = ['temps', 'waste', 'complaints', 'stock', 'staff', 'licences'].every(k => arr(d[k]).every(x => x && ID.test(String(x.id))));
+    const daysOk = ['checks', 'sales', 'attendance'].every(k => Object.keys(d[k] || {}).every(x => DAY.test(x)));
+    const recOk = Object.values(d.recurring || {}).every(x => DAY.test(String(x)));
+    const tempsOk = arr(d.temps).every(t => DATA.tempTypes.some(y => y.id === t.type) && DAY.test(String(t.date)));
+    const datesOk = ['waste', 'complaints'].every(k => arr(d[k]).every(x => DAY.test(String(x.date))));
+    const scoresOk = Object.keys(d.scores || {}).every(x => MON.test(x));
+    return idsOk && daysOk && recOk && tempsOk && datesOk && scoresOk;
   }
 
   // ---------- events ----------
@@ -554,7 +567,7 @@
     if (el.id === 'importFile' && el.files[0]) {
       const r = new FileReader();
       r.onload = () => {
-        try { const d = JSON.parse(r.result); if (!d.checks || !d.sales) throw 0;
+        try { const d = JSON.parse(r.result); if (!d.checks || !d.sales || !validBackup(d)) throw 0;
           if (confirm('Replace the data on this phone with this backup?')) { S = d; for (const k in F) if (S[k] == null) S[k] = fresh()[k]; save(); closeSheet(); render(); toast('Backup restored'); }
         } catch (x) { toast('That file is not an Aflak backup'); }
       };
