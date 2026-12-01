@@ -74,7 +74,16 @@
   const tempType = (id) => DATA.tempTypes.find(t => t.id === id);
   const tempOk = (t) => { const ty = tempType(t.type); return ty && num(t.reading) >= ty.min && num(t.reading) <= ty.max; };
   const CH = [['dinein', 'Dine-in'], ['takeaway', 'Takeaway'], ['whatsapp', 'WhatsApp / phone'], ['talabat', 'Talabat'], ['keeta', 'Keeta'], ['otherapps', 'Other apps']];
-  const salesTotal = (s) => s ? sum(CH.map(([k]) => num(s[k]))) : 0;
+  const chSum = (s) => s ? sum(CH.map(([k]) => num(s[k]))) : 0;
+  const salesTotal = (s) => { if (!s) return 0; const c = chSum(s); return c > 0 ? c : num(s.total); };
+  const dayExp = (d) => sum(S.expenses.filter(e => e.date === d).map(e => num(e.amount)));
+  function netCard(d, label) {
+    const sl = salesTotal(S.sales[d]), ex = dayExp(d), net = sl - ex;
+    return `<div class="card netcard"><div class="muted small">${label}</div>
+      <div class="netrow"><div><div class="muted small">Sales</div><b class="money">${aed(sl)}</b></div><span>−</span>
+      <div><div class="muted small">Expenses</div><b class="money">${aed(ex)}</b></div><span>=</span>
+      <div><div class="muted small">Net</div><b class="money" style="color:${net < 0 ? 'var(--red)' : 'var(--green)'}">${aed(net)}</b></div></div></div>`;
+  }
   function stockStatus(it) {
     if (!has(it.count)) return null;
     if (has(it.reorder) && num(it.count) <= num(it.reorder)) return 'order';
@@ -111,13 +120,14 @@
 
   // period stats for analytics
   function stats(days) {
-    const o = { sales: 0, bills: 0, guests: 0, ch: {}, daysRec: 0, wa: 0, apps: 0, cashDiff: 0 };
+    const o = { sales: 0, bills: 0, guests: 0, ch: {}, daysRec: 0, wa: 0, apps: 0, cashDiff: 0, unsplit: 0 };
     CH.forEach(([k]) => o.ch[k] = 0);
     days.forEach(d => {
       const s = S.sales[d]; if (!s) return; const t = salesTotal(s);
       if (t > 0) o.daysRec++;
       o.sales += t; o.bills += num(s.bills); o.guests += num(s.guests);
       CH.forEach(([k]) => o.ch[k] += num(s[k]));
+      if (chSum(s) === 0) o.unsplit += t;
       if (has(s.cashExpected) && has(s.cashCounted)) o.cashDiff += num(s.cashCounted) - num(s.cashExpected);
     });
     o.wa = o.ch.whatsapp; o.apps = o.ch.talabat + o.ch.keeta + o.ch.otherapps;
@@ -345,7 +355,7 @@
     wkDays.forEach(d => { const t = salesTotal(S.sales[d]); if (t > 0) { const i = (parse(d).getDay() + 6) % 7; wd[i] += t; wc[i]++; } });
     const wavg = wd.map((t, i) => wc[i] ? t / wc[i] : 0); const best = wavg.indexOf(Math.max(...wavg)); const worst = wavg.indexOf(Math.min(...wavg.filter(x => x > 0)));
     const WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-    const ch = CH.map(([k, n]) => [n, a.ch[k]]).filter(x => x[1] > 0).sort((x, y) => y[1] - x[1]);
+    const ch = CH.map(([k, n]) => [n, a.ch[k]]).concat([['Total only (not split)', a.unsplit]]).filter(x => x[1] > 0).sort((x, y) => y[1] - x[1]);
     const excat = {}; expensesIn(days).forEach(e => { const n = expCat(e.cat).name; excat[n] = (excat[n] || 0) + num(e.amount); });
     const exl = Object.entries(excat).sort((x, y) => y[1] - x[1]);
     const dl = Object.entries(a.deals).map(([id, n]) => { const dd = S.deals.find(x => x.id === id); return dd ? [dd.name, n, n * num(dd.price)] : null; }).filter(Boolean).sort((x, y) => y[2] - x[2]);
@@ -532,12 +542,19 @@
     const mk = monthKey(D); const days = Object.keys(S.sales).filter(k => monthKey(k) === mk).sort();
     const ms = stats(range(mk + '-01', D));
     const dealRev = sum(Object.entries(S.dealSales[D] || {}).map(([id, n]) => { const d = S.deals.find(x => x.id === id); return d ? num(d.price) * num(n) : 0; }));
-    return `<div class="card"><div class="spread"><b>Sales for ${nice(D)}</b><div class="total money">${aed(total)}</div></div>
-        <div class="grid2">${CH.map(([k, n]) => fld(k, n + ' (AED)')).join('')}</div>
+    const split = chSum(s) > 0;
+    return `${netCard(D, 'Today\'s result · ' + nice(D))}
+      <div class="card"><div class="spread"><b>Sales for ${nice(D)}</b><div class="total money">${aed(total)}</div></div>
+        <label class="f" style="font-size:14px;color:var(--dark)">Total sales today (AED)</label>
+        <input class="i money big" type="number" inputmode="decimal" data-sale="total" value="${esc(split ? chSum(s) : s.total)}" ${split ? 'readonly' : ''} placeholder="Type the full day's sale">
+        <p class="muted small">${split ? 'Calculated from the breakdown below.' : 'Enough on its own. Fill the breakdown only if you know it.'}</p>
+        <details ${split ? 'open' : ''}><summary class="sum">Breakdown by channel (optional)</summary>
+        <div class="grid2">${CH.map(([k, n]) => fld(k, n + ' (AED)')).join('')}</div></details>
         <h3>Bills & guests</h3>
         <div class="grid2">${fld('bills', 'Total bills / orders')}${fld('guests', 'Dine-in guests')}</div>
         <p class="muted">Average bill: <b class="money">${avg != null ? aed(avg) : '–'}</b>${dealRev ? ` · Deals counted: <b class="money">${aed(dealRev)}</b>` : ''}</p>
         <h3>Cash check</h3>
+        <p class="muted small" style="margin-top:0">Only for checking the cash drawer – this is <b>not</b> the sale.</p>
         <div class="grid2">${fld('cashExpected', 'Cash expected (POS)')}${fld('cashCounted', 'Cash counted')}</div>
         <p class="muted">Difference: <b class="money" style="color:${diff != null && Math.abs(diff) > 20 ? 'var(--red)' : 'inherit'}">${diff != null ? aed(diff) : '–'}</b></p>
         <h3>Growth</h3>
@@ -546,9 +563,12 @@
         <label class="f">Notes (weather, events, problems)</label><textarea class="i" rows="2" data-sale="notes">${esc(s.notes || '')}</textarea>
       </div>
       <div class="card"><div class="spread"><b>${esc(monthName(D))}</b><b class="money">${aed(ms.sales)}</b></div>
-        <table class="t"><tr><th>Day</th><th class="r">Sales</th><th class="r">Bills</th><th class="r">Avg</th></tr>
-        ${days.filter(k => salesTotal(S.sales[k]) > 0).map(k => { const x = S.sales[k]; const t = salesTotal(x);
-          return `<tr data-goto="${esc(k)}" style="cursor:pointer"><td>${nice(k)}</td><td class="r money">${aed(t)}</td><td class="r">${num(x.bills) || '–'}</td><td class="r money">${num(x.bills) ? aed(t / num(x.bills)) : '–'}</td></tr>`; }).join('') || '<tr><td colspan="4" class="muted">No sales entered this month yet.</td></tr>'}
+        <div class="grid3" style="margin:6px 0 8px"><div><div class="muted small">Sales</div><b class="money">${aed(ms.sales)}</b></div>
+        <div><div class="muted small">Expenses</div><b class="money">${aed(ms.exp)}</b></div>
+        <div><div class="muted small">Net</div><b class="money" style="color:${ms.profit < 0 ? 'var(--red)' : 'var(--green)'}">${aed(ms.profit)}</b></div></div>
+        <table class="t"><tr><th>Day</th><th class="r">Sales</th><th class="r">Expenses</th><th class="r">Net</th></tr>
+        ${[...new Set(days.concat(S.expenses.filter(e => monthKey(e.date) === mk && e.date <= D).map(e => e.date)))].sort().filter(k => salesTotal(S.sales[k]) > 0 || dayExp(k) > 0).map(k => { const t = salesTotal(S.sales[k]), ex = dayExp(k);
+          return `<tr data-goto="${esc(k)}" style="cursor:pointer"><td>${nice(k)}</td><td class="r money">${aed(t)}</td><td class="r money">${aed(ex)}</td><td class="r money" style="color:${t - ex < 0 ? 'var(--red)' : 'inherit'}">${aed(t - ex)}</td></tr>`; }).join('') || '<tr><td colspan="4" class="muted">Nothing entered this month yet.</td></tr>'}
         </table></div>`;
   }
   function viewExpenses() {
@@ -556,7 +576,7 @@
     const mdays = range(monthKey(D) + '-01', D); const ms = stats(mdays);
     const bycat = {}; expensesIn(mdays).forEach(e => { const n = expCat(e.cat).name; bycat[n] = (bycat[n] || 0) + num(e.amount); });
     const sup = [...new Set(S.expenses.map(e => e.what).filter(Boolean))].slice(-25);
-    return `<div class="card"><b>Add a purchase or expense</b>
+    return `${netCard(D, 'Today\'s result · ' + nice(D))}<div class="card"><b>Add a purchase or expense</b>
         <label class="f">Type</label><select class="i" id="eCat">${DATA.expenseCats.map(c => `<option value="${c.id}">${c.name}</option>`).join('')}</select>
         <label class="f">Supplier / what for</label><input class="i" id="eWhat" list="supList" placeholder="e.g. Butcher – mutton 15 kg"><datalist id="supList">${sup.map(x => `<option value="${esc(x)}">`).join('')}</datalist>
         <div class="grid2"><div><label class="f">Amount (AED)</label><input class="i" id="eAmt" type="number" inputmode="decimal"></div>
@@ -800,7 +820,7 @@
     if (parts.length) L.push(parts.join(' · '));
     if (num(s.bills)) L.push(`Bills: ${num(s.bills)} · Avg bill: ${aed(t / num(s.bills))}${num(s.guests) ? ' · Guests: ' + num(s.guests) : ''}`);
     if (has(s.cashExpected) && has(s.cashCounted)) L.push(`Cash difference: ${aed(num(s.cashCounted) - num(s.cashExpected))}`);
-    const ex = S.expenses.filter(e => e.date === date); if (ex.length) L.push(`🧾 Expenses today: ${aed(sum(ex.map(e => num(e.amount))))}`);
+    const ex = S.expenses.filter(e => e.date === date); if (ex.length) { const et = sum(ex.map(e => num(e.amount))); L.push(`🧾 Expenses: ${aed(et)} · *Net: ${aed(t - et)}*`); }
     const ms = stats(range(monthKey(date) + '-01', date)); const tg = num(S.settings.salesTarget);
     L.push(`Month so far: ${aed(ms.sales)}${tg ? ' of ' + aed(tg) + ' (' + pctTxt(ms.sales / tg) + ')' : ''}${ms.foodPct != null ? ' · Food cost ' + pctTxt(ms.foodPct) : ''}`);
     const ds = S.dealSales[date] || {}; const dl = S.deals.filter(d => num(ds[d.id])).map(d => `${d.name} ${num(ds[d.id])}`);

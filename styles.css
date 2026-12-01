@@ -142,3 +142,15 @@ table.t td.r,table.t th.r{text-align:right;white-space:nowrap}
 .counter button.plus{background:var(--red);color:#fff;border-color:var(--red)}
 .secname.spread{display:flex}
 .allbtn{background:#fff;border:0;border-radius:7px;font-size:11px;font-weight:800;padding:3px 8px;cursor:pointer;color:var(--dark)}
+
+/* net card + total */
+.netcard{background:var(--dark);color:#fff;border-color:var(--dark)}
+.netcard .muted{color:#cfc8c2}
+.netrow{display:flex;align-items:flex-end;justify-content:space-between;gap:6px;margin-top:6px}
+.netrow span{font-size:20px;font-weight:800;color:var(--gold);padding-bottom:2px}
+.netrow b{font-size:17px}
+.netcard b.money[style*="--green"]{color:#7ee08a!important}
+.netcard b.money[style*="--red"]{color:#ff8a8a!important}
+input.i.big{font-size:22px;font-weight:800;padding:14px}
+input.i[readonly]{background:#f2eeea;color:var(--muted)}
+details summary.sum{cursor:pointer;font-weight:700;font-size:14px;margin:10px 0 4px;color:var(--red)}
