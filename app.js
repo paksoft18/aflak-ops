@@ -2,8 +2,8 @@
 (function () {
   'use strict';
   const DATA = window.AFLAK_DATA;
-  const DEMO = sessionStorage.getItem('aflak-demo') === '1';
-  const KEY = DEMO ? 'aflak-ops-demo' : 'aflak-ops-v1';
+  const KEY = 'aflak-ops-v1';
+  try { localStorage.removeItem('aflak-ops-demo'); sessionStorage.removeItem('aflak-demo'); } catch (e) { /* old demo data */ }
   const $ = (s, el = document) => el.querySelector(s);
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -39,7 +39,7 @@
       stock: DATA.stockItems.map(([name, cat, unit]) => ({ id: uid(), name, cat, unit, par: '', reorder: '', count: '', counted: '' })),
       sales: {}, staff: [], attendance: {}, scores: {},
       expenses: [], deals: DATA.defaultDeals.map(([name, price]) => ({ id: uid(), name, price })), dealSales: {},
-      bookings: [], social: {}, socialTargets: {}, posts: [], todos: [], reportSent: {}
+      bookings: [], social: {}, socialTargets: {}, posts: [], todos: [], reportSent: {}, auto: {}
     };
   }
   function defaultLicences() {
@@ -49,7 +49,7 @@
   }
   let S;
   try { S = JSON.parse(localStorage.getItem(KEY)) || null; } catch (e) { S = null; }
-  if (!S) S = DEMO ? demoData() : fresh();
+  if (!S) S = fresh();
   const F = fresh();
   const fill = () => { for (const k in F) if (S[k] == null) S[k] = F[k]; for (const k in F.settings) if (S.settings[k] == null) S.settings[k] = F.settings[k]; };
   fill();
@@ -192,7 +192,7 @@
     const ws = weekStart(D); const postsWk = S.posts.filter(p => p.date >= ws && p.date <= addDays(ws, 6)).length; const goal = num(S.settings.postGoal);
     if (goal && daysBetween(ws, D) >= 3 && postsWk < goal) a.push(['warn', '📣', `${postsWk} of ${goal} social posts this week – post one today (see Growth → Ideas)`, 'growth:ideas']);
     const lastSnap = Object.keys(S.social).sort().pop();
-    if (!lastSnap || daysBetween(lastSnap, D) > 7) a.push(['warn', '📈', 'Update social numbers (followers, ratings) – weekly', 'growth:numbers']);
+    if (!lastSnap || daysBetween(lastSnap, D) > 7) a.push(['warn', '📈', 'Update social numbers (TikTok, WhatsApp, app ratings) – weekly', 'growth:numbers']);
     return a;
   }
 
@@ -237,12 +237,38 @@
     return `<span class="chip ${good ? 'ok' : 'bad'}">${p > 0 ? '▲' : '▼'} ${Math.abs(Math.round(p * 100))}%</span>`;
   }
 
+  // ---------- automatic numbers (stats.json written daily by the GitHub workflow) ----------
+  const AUTO = { gRating: 'google', gReviews: 'google', ig: 'instagram', fb: 'facebook' };
+  async function syncStats(force) {
+    const last = S.auto.lastSync ? Date.parse(S.auto.lastSync) : 0;
+    if (!force && Date.now() - last < 30 * 60 * 1000) return;
+    try {
+      const r = await fetch('stats.json', { cache: 'no-cache' }); if (!r.ok) throw 0;
+      const j = await r.json();
+      let changed = 0;
+      Object.entries(j.history || {}).forEach(([d, v]) => {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || !v || typeof v !== 'object') return;
+        Object.keys(AUTO).forEach(m => {
+          if (typeof v[m] === 'number' && isFinite(v[m])) {
+            const day = S.social[d] = S.social[d] || {};
+            if (String(day[m]) !== String(v[m])) { day[m] = String(v[m]); changed++; }
+          }
+        });
+      });
+      const st = {}; Object.entries(j.status || {}).forEach(([k, v]) => { if (['google', 'instagram', 'facebook'].includes(k)) st[k] = String(v).slice(0, 200); });
+      S.auto = { status: st, updated: typeof j.updated === 'string' ? j.updated : '', lastSync: new Date().toISOString() };
+      save(); if (changed || force || tab === 'growth') render();
+      if (force) toast(changed ? 'Numbers updated' : 'Already up to date');
+    } catch (e) { if (force) toast('Could not reach the server – check internet'); }
+  }
+  const sourceChip = (k) => { const v = (S.auto.status || {})[k]; if (!v) return '<span class="chip grey">not checked</span>';
+    return v === 'ok' ? '<span class="chip ok">auto ✓</span>' : v === 'not set up' ? '<span class="chip grey">not set up</span>' : `<span class="chip bad" title="${esc(v)}">error</span>`; };
+
   // ---------- rendering ----------
   function render() {
     const dl = $('#dateLabel'); dl.textContent = D === todayStr() ? 'Today · ' + short(D) : nice(D);
     dl.classList.toggle('past', D !== todayStr());
     document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
-    $('#demoBar').classList.toggle('hidden', !DEMO);
     const v = $('#view');
     v.innerHTML = ({ home: viewHome, checks: viewChecks, logs: viewLogs, stock: viewStock, money: viewMoney, growth: viewGrowth, team: viewTeam })[tab]();
   }
@@ -302,7 +328,7 @@
         <button class="btn ghost" data-act="settings">⚙️ Settings & backup</button>
         <button class="btn ghost" data-act="help">❓ How to use</button>
       </div>
-      <p class="muted small" style="margin-top:14px">${DEMO ? 'Demo mode – sample data only.' : 'Data is saved on this phone only. Make a backup every week (Settings → Download backup).'}</p>`;
+      <p class="muted small" style="margin-top:14px">Data is saved on this phone only. Make a backup every week (Settings → Download backup).</p>`;
   }
 
   // ----- INSIGHTS -----
@@ -591,9 +617,18 @@
         <div class="row small" style="margin-top:4px">${cur != null && v7 != null ? `<span>7 days: ${delta(cur, v7, { abs: true, dec: m.dec })}</span>` : ''}${cur != null && v30 != null ? `<span>30 days: ${delta(cur, v30, { abs: true, dec: m.dec })}</span>` : ''}</div>
         ${prog != null ? `<div class="muted small" style="margin-top:6px">Target ${fmt(tgt)} · ${pctTxt(prog)}</div><div class="bar"><i style="width:${Math.round(prog * 100)}%"></i></div>` : ''}</div>`;
     }).join('');
-    return `<div class="card"><b>Update numbers for ${nice(D)}</b><div class="muted small">Once a week (e.g. every Monday). Copy the numbers from each app. Leave blank what you don't use.</div>
-        <div class="grid2">${DATA.socialMetrics.map(m => { const ser = series(m.id); const last = ser.length ? ser[ser.length - 1][1] : '';
-          return `<div><label class="f">${m.icon} ${esc(m.name)}</label><input class="i" type="number" inputmode="decimal" step="${m.dec ? '0.1' : '1'}" data-social="${m.id}" value="${esc(snap[m.id])}" placeholder="${esc(last === '' ? '' : 'last: ' + last)}"></div>`; }).join('')}</div>
+    const st = S.auto.status || {}; const anyOk = Object.values(st).some(v => v === 'ok');
+    const errs = Object.entries(st).filter(([, v]) => v.startsWith('error'));
+    return `<div class="card"><div class="spread"><b>🔄 Automatic updates</b><button class="btn sm ghost" data-act="syncstats">Refresh</button></div>
+        <div class="muted small">Fetched from the internet twice a day (7 am & 7 pm).${S.auto.updated ? ' Last new numbers: ' + esc(new Date(S.auto.updated).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })) + '.' : ''}</div>
+        <div class="item"><span>⭐ Google rating & reviews</span>${sourceChip('google')}</div>
+        <div class="item"><span>📸 Instagram followers</span>${sourceChip('instagram')}</div>
+        <div class="item"><span>👍 Facebook followers</span>${sourceChip('facebook')}</div>
+        ${errs.length ? `<p class="small" style="color:var(--red)">${errs.map(([k, v]) => esc(k) + ': ' + esc(v)).join('<br>')}</p>` : ''}
+        ${!anyOk ? '<p class="muted small" style="margin-bottom:0">Not connected yet – the owner needs to add the Google and Instagram keys once (see the setup guide). Until then, type the numbers below.</p>' : ''}</div>
+      <div class="card"><b>Update numbers for ${nice(D)}</b><div class="muted small">Once a week (e.g. every Monday). ${anyOk ? 'Numbers marked <b>auto</b> fill in by themselves – only type the others.' : 'Copy the numbers from each app.'} Leave blank what you don't use.</div>
+        <div class="grid2">${DATA.socialMetrics.map(m => { const ser = series(m.id); const last = ser.length ? ser[ser.length - 1][1] : ''; const isAuto = AUTO[m.id] && st[AUTO[m.id]] === 'ok';
+          return `<div><label class="f">${m.icon} ${esc(m.name)}${isAuto ? ' <span class="chip ok">auto</span>' : ''}</label><input class="i" type="number" inputmode="decimal" step="${m.dec ? '0.1' : '1'}" data-social="${m.id}" value="${esc(snap[m.id])}" placeholder="${esc(last === '' ? '' : 'last: ' + last)}"></div>`; }).join('')}</div>
         <button class="btn sm ghost" data-act="soctargets" style="margin-top:10px">🎯 Set growth targets</button></div>
       <div class="grid2c">${cards}</div>`;
   }
@@ -734,9 +769,6 @@
       <p class="muted">Everything is stored on this phone only. Download a backup every week and keep it on Google Drive or send it to yourself on WhatsApp.</p>
       <div class="row"><button class="btn" data-act="export">⬇️ Download backup</button>
       <label class="btn ghost">⬆️ Restore backup<input type="file" accept="application/json,.json" id="importFile" hidden></label></div>
-      <h3>Demo</h3>
-      <p class="muted small">See how the app and insights look with 2 months of sample data. Your real data is not touched.</p>
-      <button class="btn ghost" data-act="demo">${DEMO ? '↩️ Exit demo' : '🧪 Open demo with sample data'}</button>
       <h3>Danger zone</h3>
       <button class="btn ghost" style="color:#b33" data-act="reset">Erase all data on this phone</button>
       <div style="margin-top:16px"><button class="btn ghost block" data-act="close">Close</button></div>`);
@@ -806,46 +838,6 @@
     window.open((p ? `https://wa.me/${p}` : 'https://wa.me/') + '?text=' + encodeURIComponent(text), '_blank');
   }
 
-  // ---------- demo data ----------
-  function demoData() {
-    const d = fresh(); const T = todayStr(); let seed = 7; const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280; const ri = (a, b) => Math.round(a + rnd() * (b - a));
-    d.settings = Object.assign(d.settings, { manager: 'Arsalan', salesTarget: '120000', reviewTarget: '60', postGoal: '4', foodCostTarget: '35' });
-    const names = [['Bilal', 'Head Chef'], ['Imran', 'Tandoor / BBQ'], ['Shahid', 'Chef / Cook'], ['Asif', 'Waiter'], ['Naveed', 'Cashier'], ['Rafiq', 'Cleaner']];
-    d.staff = names.map(([n, r], i) => ({ id: uid() + i, name: n, role: r, phone: '', health: addDays(T, i === 2 ? 18 : 200 + i * 20), visa: addDays(T, 300) }));
-    let reviews = 41, ig = 29, tt = 0, fb = 60, wa = 40;
-    for (let i = 60; i >= 0; i--) {
-      const day = addDays(T, -i); const wd = (parse(day).getDay() + 6) % 7; const boost = [0.85, 0.8, 0.85, 0.95, 1.35, 1.3, 1.05][wd] * (1 + (60 - i) * 0.004);
-      const dine = Math.round(ri(1300, 1900) * boost), ta = Math.round(ri(250, 500) * boost), wap = Math.round(ri(80, 300) * boost * (1 + (60 - i) / 60)), tal = Math.round(ri(400, 800) * boost), kee = i < 30 ? Math.round(ri(100, 300) * boost) : 0;
-      const tot = dine + ta + wap + tal + kee; const bills = Math.round(tot / ri(38, 48));
-      reviews += ri(0, i < 30 ? 3 : 1);
-      d.sales[day] = { dinein: dine, takeaway: ta, whatsapp: wap, talabat: tal, keeta: kee, bills, guests: Math.round(dine / 30), cashExpected: Math.round(dine * 0.6), cashCounted: Math.round(dine * 0.6) + (rnd() < 0.1 ? -ri(20, 60) : 0), reviews, waContacts: ri(0, 8) };
-      d.checks[day] = {}; DATA.checklists.forEach(cl => { const st = {}; allTasks(cl).forEach(([id]) => { const r = rnd(); st[id] = r < 0.88 ? 'done' : r < 0.95 ? 'no' : 'na'; }); d.checks[day][cl.id] = st; });
-      d.temps.push({ id: uid() + 'a' + i, date: day, time: '09:10', type: 'fridge', unit: 'Fridge 1 (meat)', reading: ri(2, 4), by: 'BL', action: '' });
-      d.temps.push({ id: uid() + 'b' + i, date: day, time: '09:12', type: 'freezer', unit: 'Freezer', reading: -ri(18, 22), by: 'BL', action: '' });
-      d.temps.push({ id: uid() + 'c' + i, date: day, time: '23:05', type: 'fridge', unit: 'Fridge 1 (meat)', reading: i === 3 ? 8 : ri(2, 5), by: 'SH', action: i === 3 ? 'Door seal loose – moved meat to Fridge 2' : '' });
-      if (rnd() < 0.5) d.waste.push({ id: uid() + 'w' + i, date: day, item: ['Daal', 'Rice', 'Naan dough', 'Chicken curry', 'Salad'][ri(0, 4)], qty: ri(1, 3) + ' kg', cost: ri(8, 45), reason: DATA.wasteReasons[[2, 2, 2, 0, 1, 3][ri(0, 5)]], fix: '' });
-      if (rnd() < 0.18) d.complaints.push({ id: uid() + 'c' + i, date: day, channel: ['Dine-in', 'Talabat', 'WhatsApp'][ri(0, 2)], type: DATA.complaintTypes[[1, 3, 0, 7, 2][ri(0, 4)]], who: '', what: 'Sample complaint', did: 'Apologised and fixed', resolved: i > 2 });
-      d.expenses.push({ id: uid() + 'm' + i, date: day, cat: 'meat', what: 'Butcher', amount: Math.round(tot * ri(17, 21) / 100), pay: 'Cash' });
-      d.expenses.push({ id: uid() + 'v' + i, date: day, cat: 'veg', what: 'Veg market', amount: Math.round(tot * ri(4, 6) / 100), pay: 'Cash' });
-      if (wd === 0) { d.expenses.push({ id: uid() + 'd' + i, date: day, cat: 'dry', what: 'Wholesale – rice, oil, spices', amount: ri(900, 1300), pay: 'Card / bank' }); d.expenses.push({ id: uid() + 'g' + i, date: day, cat: 'fuel', what: 'Gas & charcoal', amount: ri(250, 400), pay: 'Cash' }); d.expenses.push({ id: uid() + 'p' + i, date: day, cat: 'pack', what: 'Packaging', amount: ri(150, 300), pay: 'Cash' }); }
-      d.expenses.push({ id: uid() + 'y' + i, date: day, cat: 'dairy', what: 'Dairy', amount: Math.round(tot * ri(2, 4) / 100), pay: 'Cash' });
-      if (parse(day).getDate() === 1) { d.expenses.push({ id: uid() + 'r' + i, date: day, cat: 'rent', what: 'Monthly rent', amount: 9000, pay: 'Card / bank' }); d.expenses.push({ id: uid() + 's' + i, date: day, cat: 'salary', what: 'Salaries', amount: 16500, pay: 'Card / bank' }); }
-      const ds = {}; d.deals.forEach((dl, k) => { ds[dl.id] = Math.max(0, Math.round([14, wd >= 4 ? 18 : 4, 5, 6, 4, 60, 30, 8][k] * boost * (0.7 + rnd() * 0.6))); }); d.dealSales[day] = ds;
-      const at = {}; d.staff.forEach(p => { const r = rnd(); at[p.id] = r < 0.82 ? 'P' : r < 0.93 ? 'L' : r < 0.96 ? 'A' : 'OFF'; }); d.attendance[day] = at;
-      if (i % 7 === 0) { ig += ri(15, 45); tt += ri(20, 120); fb += ri(3, 10); wa += ri(25, 50); d.social[day] = { gRating: (4.2 + (60 - i) * 0.003).toFixed(1), ig, tiktok: tt, fb, wa, talabat: '4.3', keeta: i < 30 ? '4.5' : '' }; }
-      if (rnd() < 0.55) { const idea = DATA.contentIdeas[ri(0, DATA.contentIdeas.length - 1)].split(':')[0]; d.posts.push({ id: uid() + 'p' + i, date: day, platform: ['Instagram', 'TikTok', 'Instagram', 'Facebook', 'WhatsApp status'][ri(0, 4)], type: rnd() < 0.7 ? 'Reel / video' : 'Photo post', topic: idea, views: i > 2 ? ri(150, 4000) : '', likes: i > 2 ? ri(10, 220) : '' }); }
-      d.reportSent[day] = i > 0;
-    }
-    d.stock.forEach((it, k) => { it.par = String([15, 25, 12, 8, 5][k % 5]); it.reorder = String([5, 8, 4, 3, 2][k % 5]); it.count = String(k % 7 === 0 ? 2 : [12, 20, 10, 7, 4][k % 5]); it.counted = T; });
-    d.bookings.push({ id: uid() + 'bk1', type: 'Catering / party tray', date: addDays(T, 1), time: '19:00', name: 'Mr. Kashif', phone: '', guests: '25', total: '850', advance: '300', details: '2 chicken karahi trays, 1 mutton biryani tray, 60 naan', status: 'Confirmed' });
-    d.bookings.push({ id: uid() + 'bk2', type: 'Table booking', date: T, time: '21:30', name: 'Family of 8', phone: '', guests: '8', total: '', advance: '', details: 'Corner table', status: 'Confirmed' });
-    d.bookings.push({ id: uid() + 'bk3', type: 'Office lunch', date: addDays(T, 3), time: '13:00', name: 'Rashidiya Tower office', phone: '', guests: '15', total: '270', advance: '', details: '15 bachelor meals', status: 'Confirmed' });
-    d.todos = [{ id: uid() + 't1', text: 'Call technician for Fridge 1 door seal', done: false }, { id: uid() + 't2', text: 'Print 20 more review QR cards', done: false }];
-    d.recurring = { w1: addDays(T, -9), w2: addDays(T, -3), m1: addDays(T, -20), q1: addDays(T, -70) };
-    d.licences[0].expiry = addDays(T, 25); d.licences[1].expiry = addDays(T, 140);
-    return d;
-  }
-
   // ---------- backup validation ----------
   const ID = /^[a-z0-9]{1,40}$/, DAY = /^\d{4}-\d{2}-\d{2}$/, MON = /^\d{4}-\d{2}$/;
   function validBackup(d) {
@@ -865,7 +857,7 @@
   document.addEventListener('click', (e) => {
     const el = e.target.closest('[data-tab],[data-act],[data-sub],[data-task],[data-go],[data-del],[data-att],[data-goto],[data-period],[data-deal],[data-allsec],[data-idea],[data-quick]');
     if (!el) return;
-    if (el.dataset.tab) { tab = el.dataset.tab; render(); window.scrollTo(0, 0); return; }
+    if (el.dataset.tab) { tab = el.dataset.tab; render(); window.scrollTo(0, 0); if (tab === 'growth') syncStats(false); return; }
     if (el.dataset.sub) { const [t, s] = el.dataset.sub.split(':'); sub[t] = s; tab = t; render(); return; }
     if (el.dataset.go) { go(el.dataset.go); return; }
     if (el.dataset.goto) { D = el.dataset.goto; render(); window.scrollTo(0, 0); return; }
@@ -919,10 +911,6 @@
       case 'report': {
         if (!S.settings.ownerPhone) toast("Tip: add the owner's WhatsApp number in Settings");
         S.reportSent[D] = true; save(); openWhatsApp(buildReport(D), S.settings.ownerPhone); render(); break;
-      }
-      case 'demo': {
-        if (DEMO) { sessionStorage.removeItem('aflak-demo'); } else { sessionStorage.setItem('aflak-demo', '1'); localStorage.removeItem('aflak-ops-demo'); }
-        location.reload(); break;
       }
       case 'savesettings': {
         Object.assign(S.settings, { manager: $('#setMgr').value.trim(), ownerPhone: $('#setPhone').value.replace(/[^0-9]/g, ''), salesTarget: $('#setTarget').value, reviewTarget: $('#setRev').value, postGoal: $('#setPosts').value, foodCostTarget: $('#setFood').value });
@@ -991,6 +979,7 @@
       case 'addtodo': { const t = $('#todoTxt').value.trim(); if (!t) break; S.todos.push({ id: uid(), text: t, done: false }); save(); render(); break; }
       case 'allpresent': { const at = S.attendance[D] = S.attendance[D] || {}; S.staff.forEach(p => { if (!at[p.id]) at[p.id] = 'P'; }); save(); render(); break; }
       case 'soctargets': targetsSheet(); break;
+      case 'syncstats': syncStats(true); break;
       case 'randidea': {
         const used = new Set(S.posts.slice(-30).map(p => (p.topic || '').toLowerCase()));
         const pool = DATA.contentIdeas.filter(t => !used.has(t.split(':')[0].toLowerCase())); const pick = (pool.length ? pool : DATA.contentIdeas)[Math.floor(Math.random() * (pool.length || DATA.contentIdeas.length))];
@@ -1049,5 +1038,6 @@
   $('#sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') { closeSheet(); render(); } });
 
   render();
+  syncStats(false);
   if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();

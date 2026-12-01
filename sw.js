@@ -1,7 +1,7 @@
 // Offline support for Aflak Ops.
 // Network-first (bypassing the HTTP cache) so updates show immediately when online;
 // falls back to the saved copy when offline or if the network takes longer than 3 seconds.
-const VERSION = 'aflak-ops-v4';
+const VERSION = 'aflak-ops-v5';
 const FILES = ['./', './index.html', './styles.css', './app.js', './data.js', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png'];
 
