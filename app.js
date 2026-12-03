@@ -467,29 +467,32 @@
     } else if (cur === 'waste') {
       const list = S.waste.filter(w => w.date === D);
       const mt = sum(S.waste.filter(w => monthKey(w.date) === monthKey(D)).map(w => num(w.cost)));
-      body = `<div class="card"><b>Log something thrown away</b>
+      body = `<div class="card"><div class="spread"><b>Waste logged · ${nice(D)}</b><span class="muted">Month: <b class="money">${aed(mt)}</b></span></div>
+        ${list.length ? list.slice().reverse().map(w => `<div class="item"><div class="main"><div class="name">${esc(w.item)} · ${esc(w.qty)}</div>
+          <div class="muted small">${esc(w.reason)}${w.fix ? ' · ' + esc(w.fix) : ''}</div></div><b class="money">${aed(num(w.cost))}</b><button class="del" data-del="waste:${esc(w.id)}">✕</button></div>`).join('')
+          : '<p class="muted" style="margin-bottom:0">Nothing logged for this day.</p>'}</div>
+      <div class="card"><b>Log something thrown away</b>
         <label class="f">Item</label><input class="i" id="wItem" placeholder="e.g. Daal, naan dough, chicken">
         <div class="grid2"><div><label class="f">Quantity</label><input class="i" id="wQty" placeholder="e.g. 2 kg"></div>
         <div><label class="f">Cost (AED, estimate)</label><input class="i" id="wCost" type="number" inputmode="decimal"></div></div>
         <label class="f">Reason</label><select class="i" id="wReason">${DATA.wasteReasons.map(r => `<option>${r}</option>`).join('')}</select>
         <label class="f">How to avoid next time</label><input class="i" id="wFix" placeholder="e.g. Make half batch on weekdays">
-        <button class="btn red block" data-act="addwaste" style="margin-top:12px">Save</button></div>
-        <div class="card"><div class="spread"><b>${nice(D)}</b><span class="muted">Month: <b class="money">${aed(mt)}</b></span></div>
-        ${list.length ? list.map(w => `<div class="item"><div class="main"><div class="name">${esc(w.item)} · ${esc(w.qty)}</div>
-          <div class="muted small">${esc(w.reason)}${w.fix ? ' · ' + esc(w.fix) : ''}</div></div><b class="money">${aed(num(w.cost))}</b><button class="del" data-del="waste:${esc(w.id)}">✕</button></div>`).join('')
-          : '<p class="muted">Nothing logged for this day.</p>'}</div>`;
+        <button class="btn red block" data-act="addwaste" style="margin-top:12px">Save</button></div>`;
     } else {
       const open = S.complaints.filter(c => !c.resolved);
       const recent = S.complaints.filter(c => c.resolved).slice(-15).reverse();
-      body = `<div class="card"><b>Log a complaint or feedback</b>
+      const todayC = S.complaints.filter(c => c.date === D);
+      body = `<div class="card ${todayC.length ? 'savedcard' : ''}"><div class="spread"><b>Complaints logged · ${nice(D)}</b><span class="chip ${todayC.length ? 'bad' : 'grey'}">${todayC.length}</span></div>
+        ${todayC.length ? todayC.slice().reverse().map(complItem).join('') : '<p class="muted" style="margin-bottom:0">None logged for this day.</p>'}</div>
+      <div class="card"><b>Log a complaint or feedback</b>
         <div class="grid2"><div><label class="f">Channel</label><select class="i" id="cCh">${DATA.channels.map(r => `<option>${r}</option>`).join('')}</select></div>
         <div><label class="f">Type</label><select class="i" id="cType">${DATA.complaintTypes.map(r => `<option>${r}</option>`).join('')}</select></div></div>
         <label class="f">Guest / table / order no.</label><input class="i" id="cWho">
-        <label class="f">What went wrong</label><textarea class="i" id="cWhat" rows="2"></textarea>
+        <label class="f">What went wrong (optional)</label><textarea class="i" id="cWhat" rows="2" placeholder="e.g. Karahi came lukewarm"></textarea>
         <label class="f">What we did</label><textarea class="i" id="cDid" rows="2" placeholder="e.g. Replaced dish, said sorry, removed from bill"></textarea>
         <label class="row" style="margin-top:10px"><input type="checkbox" id="cRes"> Resolved</label>
         <button class="btn red block" data-act="addcompl" style="margin-top:12px">Save</button></div>
-        <div class="card"><b>Not resolved (${open.length})</b>
+        <div class="card"><b>All not resolved (${open.length})</b>
         ${open.length ? open.map(complItem).join('') : '<p class="muted">None 🎉</p>'}</div>
         <div class="card"><b>Recently resolved</b>${recent.length ? recent.map(complItem).join('') : '<p class="muted">None yet.</p>'}</div>`;
     }
@@ -738,6 +741,10 @@
   }
   function openSheet(html) { const s = $('#sheet'); s.innerHTML = `<div class="panel">${html}</div>`; s.classList.remove('hidden'); }
   function closeSheet() { $('#sheet').classList.add('hidden'); $('#sheet').innerHTML = ''; }
+  function saved(msg) {
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    save(); render(); window.scrollTo({ top: 0, behavior: 'smooth' }); toast(msg);
+  }
   function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.remove('hidden'); clearTimeout(toast._t); toast._t = setTimeout(() => el.classList.add('hidden'), 2400); }
 
   function staffSheet(p) {
@@ -954,12 +961,12 @@
       case 'addwaste': {
         const item = $('#wItem').value.trim(); if (!item) { toast('Enter the item'); break; }
         S.waste.push({ id: uid(), date: D, item, qty: $('#wQty').value.trim(), cost: num($('#wCost').value), reason: $('#wReason').value, fix: $('#wFix').value.trim() });
-        save(); render(); toast('Waste logged'); break;
+        saved('✓ Waste saved – shown at the top'); break;
       }
       case 'addcompl': {
-        const what = $('#cWhat').value.trim(); if (!what) { toast('Describe what went wrong'); break; }
+        const what = $('#cWhat').value.trim() || $('#cType').value;
         S.complaints.push({ id: uid(), date: D, channel: $('#cCh').value, type: $('#cType').value, who: $('#cWho').value.trim(), what, did: $('#cDid').value.trim(), resolved: $('#cRes').checked });
-        save(); render(); toast('Complaint logged'); break;
+        saved('✓ Complaint saved – shown at the top'); break;
       }
       case 'resolve': { const c = byId('complaints'); ask('Mark complaint resolved', [{ label: 'What did we do to fix it?', value: c.did || '' }], ([did]) => { c.did = did.trim(); c.resolved = true; save(); render(); }); break; }
       case 'recdone': S.recurring[el.dataset.id] = D; save(); render(); toast('Marked done'); break;
@@ -980,7 +987,7 @@
       case 'addexp': {
         const amt = $('#eAmt').value; if (!has(amt)) { toast('Enter the amount'); break; }
         S.expenses.push({ id: uid(), date: D, cat: $('#eCat').value, what: $('#eWhat').value.trim(), amount: num(amt), pay: $('#ePay').value });
-        save(); render(); toast('Expense saved'); break;
+        saved('✓ Expense saved'); break;
       }
       case 'adddeal': ask('Add deal / item', [{ label: 'Name', ph: 'e.g. Chicken tikka plate' }, { label: 'Price (AED)', type: 'number' }], ([n, p]) => { if (!n.trim()) return; S.deals.push({ id: uid(), name: n.trim(), price: num(p) }); save(); render(); }); break;
       case 'editdeals': dealsSheet(); break;
